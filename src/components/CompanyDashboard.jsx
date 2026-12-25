@@ -27,6 +27,7 @@ import {
   formatDateRangeLabel,
   getCleanMainIssue,
   isUnattributedIssue,
+  isIngotUnavailableIssue,
   isExcludedOverviewIssue,
   isScheduledHoldsIssue,
   getSecondaryIssueInfo,
@@ -423,7 +424,19 @@ export default function CompanyDashboard({
       );
       if (matchesFilter) {
         hasWeeklyTotalCuts = true;
-        apiTotalCuts += w.totalCuts;
+        const excludedWeekCuts = (w.dailyIssueBreakdown || []).reduce(
+          (daySum, dayRec) =>
+            daySum +
+            (dayRec.issues || []).reduce(
+              (iSum, issue) =>
+                isIngotUnavailableIssue(issue.name)
+                  ? iSum + (Number(issue.cuts) || 0)
+                  : iSum,
+              0,
+            ),
+          0,
+        );
+        apiTotalCuts += Math.max(0, w.totalCuts - excludedWeekCuts);
       }
     });
 
@@ -553,7 +566,8 @@ export default function CompanyDashboard({
               if (
                 !issueName ||
                 isExcludedOverviewIssue(issueName) ||
-                isUnattributedIssue(issueName)
+                isUnattributedIssue(issueName) ||
+                isIngotUnavailableIssue(issueName)
               )
                 return;
               entry.hoursLost += Number(hrs) || 0;
@@ -568,7 +582,8 @@ export default function CompanyDashboard({
               if (
                 !issueName ||
                 isExcludedOverviewIssue(issueName) ||
-                isUnattributedIssue(issueName)
+                isUnattributedIssue(issueName) ||
+                isIngotUnavailableIssue(issueName)
               )
                 return;
               const c = Number(count) || 0;

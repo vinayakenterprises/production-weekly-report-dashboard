@@ -90,6 +90,296 @@ export const getCleanMainIssue = (fullName) => {
 export const isUnattributedIssue = (name) =>
   !!name && name.startsWith("Unattributed");
 
+// True for any issue related to Ingot Unavailable (hidden from issues and excluded from hours lost)
+export const isIngotUnavailableIssue = (name) => {
+  if (!name || typeof name !== "string") return false;
+  const clean = name.trim().toLowerCase().replace(/\s+/g, " ");
+  return (
+    clean.includes("ingot unavailable") ||
+    clean.includes("ingot not available") ||
+    (clean.includes("ingot") && clean.includes("unavail"))
+  );
+};
+
+// Removes Ingot Unavailable entries from a comma-separated issue name string
+const stripIngotUnavailableNames = (rawName) => {
+  if (!rawName || typeof rawName !== "string") return "";
+  return rawName
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part && !isIngotUnavailableIssue(part))
+    .join(", ");
+};
+
+// Filters Ingot Unavailable (primary or secondary) out of a daily breakdown record
+// and deducts its hours lost from the day's total productionHoursLost.
+export const filterIngotUnavailableFromDay = (record) => {
+  const rawIssues = Array.isArray(record?.issues) ? record.issues : [];
+  const rawDaySecondaryIssues = Array.isArray(record?.secondaryIssues)
+    ? record.secondaryIssues
+    : [];
+  const rawDaySecondaryFaced =
+    record?.secondaryIssueFaced ??
+    record?.["Secondary Issue_Faced"] ??
+    record?.["Seconday Issue_Faced"] ??
+    record?.secondary_issue_faced ??
+    record?.secondaryIssue ??
+    "";
+  const rawDaySecondaryHours =
+    Number(
+      record?.secondaryProductionHoursLost ??
+        record?.["Secondary production_hr_lost"] ??
+        record?.["secondary_production_hr_lost"] ??
+        record?.secondaryHoursLost ??
+        0,
+    ) || 0;
+  const rawDayTotalHours = Number(record?.productionHoursLost) || 0;
+
+  let excludedHours = 0;
+  let excludedCuts = 0;
+  const filteredIssues = [];
+
+  rawIssues.forEach((issue) => {
+    if (!issue || typeof issue !== "object") return;
+
+    const secInfo = getSecondaryIssueInfo(issue);
+    const hasSecArray =
+      Array.isArray(issue.secondaryIssues) && issue.secondaryIssues.length > 0;
+
+    if (isIngotUnavailableIssue(issue.name)) {
+      const issueHours = Number(issue.productionHoursLost) || 0;
+      const issueCuts = Number(issue.cuts) || 0;
+      let promotedHours = 0;
+      let promotedCuts = 0;
+
+      // Preserve any non-Ingot-Unavailable secondary issues nested under this primary issue
+      if (hasSecArray) {
+        issue.secondaryIssues.forEach((item) => {
+          const itemName = item?.name || item?.issue || "";
+          if (!itemName || isIngotUnavailableIssue(itemName)) return;
+          const itemHours =
+            Number(
+              item.hours ?? item.secondaryHoursLost ?? item.hoursLost ?? 0,
+            ) || 0;
+          const itemCuts = Number(item.cuts ?? item.cut ?? 0) || 0;
+          promotedHours += itemHours;
+          promotedCuts += itemCuts;
+          filteredIssues.push({
+            ...item,
+            name: itemName,
+            productionHoursLost: Number(itemHours.toFixed(2)),
+            netProductionHoursLost: Number(itemHours.toFixed(2)),
+            occurrences: item.occurrences ?? item.occurrence ?? 1,
+            cuts: itemCuts,
+            operators: Array.isArray(item.operators)
+              ? item.operators
+              : item.operator
+                ? [item.operator]
+                : Array.isArray(issue.operators)
+                  ? issue.operators
+                  : [],
+            shifts: Array.isArray(item.shifts)
+              ? item.shifts
+              : item.shift
+                ? [item.shift]
+                : Array.isArray(issue.shifts)
+                  ? issue.shifts
+                  : [],
+          });
+        });
+      } else if (
+        secInfo.name &&
+        !isIngotUnavailableIssue(secInfo.name) &&
+        secInfo.hoursLost > 0
+      ) {
+        promotedHours += secInfo.hoursLost;
+        filteredIssues.push({
+          name: stripIngotUnavailableNames(secInfo.name) || secInfo.name,
+          productionHoursLost: Number(secInfo.hoursLost.toFixed(2)),
+          netProductionHoursLost: Number(secInfo.hoursLost.toFixed(2)),
+          occurrences: 1,
+          cuts: 0,
+          operators: secInfo.operators || [],
+          shifts: secInfo.shifts || [],
+        });
+      }
+
+      excludedHours += Math.max(0, issueHours - promotedHours);
+      excludedCuts += Math.max(0, issueCuts - promotedCuts);
+      return;
+    }
+
+    // Primary issue is NOT Ingot Unavailable; check its secondary issues
+    if (hasSecArray) {
+      const keptSecItems = [];
+      let removedSecHours = 0;
+      let hasRemoved = false;
+
+      issue.secondaryIssues.forEach((item) => {
+        const itemName = item?.name || item?.issue || "";
+        if (isIngotUnavailableIssue(itemName)) {
+          hasRemoved = true;
+          removedSecHours +=
+            Number(
+              item.hours ?? item.secondaryHoursLost ?? item.hoursLost ?? 0,
+            ) || 0;
+        } else {
+          keptSecItems.push(item);
+        }
+      });
+
+      if (!hasRemoved) {
+        filteredIssues.push(issue);
+        return;
+      }
+
+      excludedHours += removedSecHours;
+
+      const newProdHours = Math.max(
+        0,
+        Number(((Number(issue.productionHoursLost) || 0) - removedSecHours).toFixed(2)),
+      );
+      const newSecHours = Math.max(
+        0,
+        Number((secInfo.hoursLost - removedSecHours).toFixed(2)),
+      );
+      const newNetHours =
+        issue.netProductionHoursLost !== undefined
+          ? Math.max(0, Number((Number(issue.netProductionHoursLost) || 0).toFixed(2)))
+          : Math.max(0, Number((newProdHours - newSecHours).toFixed(2)));
+      const newCuts = Number(issue.cuts) || 0;
+
+      if (newProdHours === 0 && keptSecItems.length === 0 && newCuts === 0) {
+        return;
+      }
+
+      const cleanSecName = keptSecItems
+        .map((i) => i?.name || i?.issue || "")
+        .filter(Boolean)
+        .join(", ");
+
+      filteredIssues.push({
+        ...issue,
+        productionHoursLost: newProdHours,
+        netProductionHoursLost: newNetHours,
+        cuts: newCuts,
+        secondaryIssues: keptSecItems,
+        secondaryHoursLost: newSecHours,
+        secondaryProductionHoursLost: newSecHours,
+        secondaryHours: newSecHours,
+        "Secondary production_hr_lost": newSecHours,
+        secondary_production_hr_lost: newSecHours,
+        secondaryIssueFaced: cleanSecName,
+        "Secondary Issue_Faced": cleanSecName,
+        "Seconday Issue_Faced": cleanSecName,
+        secondaryIssue: cleanSecName,
+        secondary_issue_faced: cleanSecName,
+        secondary_issue: cleanSecName,
+      });
+      return;
+    }
+
+    // Fallback when secondaryIssues array is absent and only string/hour fields exist
+    if (secInfo.name && isIngotUnavailableIssue(secInfo.name)) {
+      const cleanedSecName = stripIngotUnavailableNames(secInfo.name);
+      if (!cleanedSecName) {
+        const removedSecHours = secInfo.hoursLost;
+        excludedHours += removedSecHours;
+        const newProdHours = Math.max(
+          0,
+          Number(((Number(issue.productionHoursLost) || 0) - removedSecHours).toFixed(2)),
+        );
+        if (newProdHours === 0 && (Number(issue.cuts) || 0) === 0) {
+          return;
+        }
+        filteredIssues.push({
+          ...issue,
+          productionHoursLost: newProdHours,
+          netProductionHoursLost: newProdHours,
+          secondaryHoursLost: 0,
+          secondaryProductionHoursLost: 0,
+          secondaryHours: 0,
+          "Secondary production_hr_lost": 0,
+          secondary_production_hr_lost: 0,
+          secondaryIssueFaced: "",
+          "Secondary Issue_Faced": "",
+          "Seconday Issue_Faced": "",
+          secondaryIssue: "",
+          secondary_issue_faced: "",
+          secondary_issue: "",
+        });
+        return;
+      }
+
+      filteredIssues.push({
+        ...issue,
+        secondaryIssueFaced: cleanedSecName,
+        "Secondary Issue_Faced": cleanedSecName,
+        "Seconday Issue_Faced": cleanedSecName,
+        secondaryIssue: cleanedSecName,
+        secondary_issue_faced: cleanedSecName,
+        secondary_issue: cleanedSecName,
+      });
+      return;
+    }
+
+    filteredIssues.push(issue);
+  });
+
+  // Filter day-level secondary issues
+  let filteredDaySecondaryIssues = rawDaySecondaryIssues;
+  let filteredDaySecondaryHours = rawDaySecondaryHours;
+  let filteredDaySecondaryFaced = rawDaySecondaryFaced;
+
+  if (rawDaySecondaryIssues.length > 0) {
+    let removedDaySecHours = 0;
+    filteredDaySecondaryIssues = rawDaySecondaryIssues.filter((item) => {
+      const itemName = item?.name || item?.issue || "";
+      if (isIngotUnavailableIssue(itemName)) {
+        removedDaySecHours +=
+          Number(item.secondaryHoursLost ?? item.hours ?? item.hoursLost ?? 0) ||
+          0;
+        return false;
+      }
+      return true;
+    });
+    if (removedDaySecHours > 0) {
+      filteredDaySecondaryHours = Math.max(
+        0,
+        Number((rawDaySecondaryHours - removedDaySecHours).toFixed(2)),
+      );
+    }
+    if (filteredDaySecondaryIssues.length !== rawDaySecondaryIssues.length) {
+      filteredDaySecondaryFaced = filteredDaySecondaryIssues
+        .map((i) => i?.name || i?.issue || "")
+        .filter(Boolean)
+        .join(", ");
+    }
+  } else if (
+    rawDaySecondaryFaced &&
+    isIngotUnavailableIssue(rawDaySecondaryFaced)
+  ) {
+    const cleaned = stripIngotUnavailableNames(rawDaySecondaryFaced);
+    filteredDaySecondaryFaced = cleaned;
+    if (!cleaned) {
+      filteredDaySecondaryHours = 0;
+    }
+  }
+
+  return {
+    productionHoursLost: Math.max(
+      0,
+      Number((rawDayTotalHours - excludedHours).toFixed(2)),
+    ),
+    secondaryProductionHoursLost: filteredDaySecondaryHours,
+    secondaryHoursLost: filteredDaySecondaryHours,
+    secondaryIssueFaced: filteredDaySecondaryFaced,
+    secondaryIssues: filteredDaySecondaryIssues,
+    issues: filteredIssues,
+    excludedCuts,
+  };
+};
+
 // Issues excluded from the Operator & Issues Overview table and overview metrics
 export const EXCLUDED_OVERVIEW_ISSUES = [
   // "Scheduled Holds (Dross/Maintenance)",
@@ -562,6 +852,8 @@ export const normalizeAllDailyData = (weeklyData) => {
             ? dayBundleRecord.avgPurity
             : null;
 
+      const cleanedDay = filterIngotUnavailableFromDay(record);
+
       allDays.push({
         dateStr,
         dateObj: d,
@@ -571,31 +863,12 @@ export const normalizeAllDailyData = (weeklyData) => {
         bundlePlanned,
         bundleActual,
         avgPurity,
-        productionHoursLost: record?.productionHoursLost ?? 0,
-        secondaryProductionHoursLost:
-          Number(
-            record?.secondaryProductionHoursLost ??
-              record?.["Secondary production_hr_lost"] ??
-              record?.["secondary_production_hr_lost"] ??
-              record?.secondaryHoursLost ??
-              0,
-          ) || 0,
-        secondaryHoursLost:
-          Number(
-            record?.secondaryHoursLost ??
-              record?.secondaryProductionHoursLost ??
-              record?.["Secondary production_hr_lost"] ??
-              0,
-          ) || 0,
-        secondaryIssueFaced:
-          record?.secondaryIssueFaced ??
-          record?.["Secondary Issue_Faced"] ??
-          record?.["Seconday Issue_Faced"] ??
-          record?.secondary_issue_faced ??
-          record?.secondaryIssue ??
-          "",
-        secondaryIssues: record?.secondaryIssues || [],
-        issues: record?.issues ?? [],
+        productionHoursLost: cleanedDay.productionHoursLost,
+        secondaryProductionHoursLost: cleanedDay.secondaryProductionHoursLost,
+        secondaryHoursLost: cleanedDay.secondaryHoursLost,
+        secondaryIssueFaced: cleanedDay.secondaryIssueFaced,
+        secondaryIssues: cleanedDay.secondaryIssues,
+        issues: cleanedDay.issues,
         operatorShifts: Array.isArray(dayShiftRecord?.operators)
           ? dayShiftRecord.operators
           : [],
