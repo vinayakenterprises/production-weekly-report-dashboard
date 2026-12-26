@@ -463,17 +463,24 @@ export default function CompanyDashboard({
         if (!byCategory[cat]) {
           byCategory[cat] = { name: cat, hours: 0, occurrences: 0 };
         }
-        byCategory[cat].hours += issue.productionHoursLost || 0;
+        byCategory[cat].hours += getIssueDisplayHoursLost(issue);
         byCategory[cat].occurrences += issue.occurrences || 0;
       });
     });
     return Object.values(byCategory).sort((a, b) => b.hours - a.hours);
   }, [filteredDays]);
 
-  const topFault =
-    whereTheHoursWent.length > 0
-      ? whereTheHoursWent[0]
-      : { name: "None", hours: 0, occurrences: 0 };
+  const topFault = useMemo(() => {
+    const faults = whereTheHoursWent.filter(
+      (item) =>
+        !isUnattributedIssue(item.name) && !isScheduledHoldsIssue(item.name),
+    );
+    return faults.length > 0
+      ? faults[0]
+      : whereTheHoursWent.length > 0
+        ? whereTheHoursWent[0]
+        : { name: "None", hours: 0, occurrences: 0 };
+  }, [whereTheHoursWent]);
 
   const faultCategories = useMemo(() => {
     return whereTheHoursWent
