@@ -22,7 +22,8 @@ import {
 import { useState, useEffect, useMemo, Fragment } from "react";
 import {
   formatTime,
-  formatWeekDate,
+  formatWeekLabel,
+  getWeekRange,
   formatIsoDateLabel,
   formatDateRangeLabel,
   getCleanMainIssue,
@@ -143,7 +144,13 @@ export default function CompanyDashboard({
 
         if (data.length > 0) {
           const currentWeekMonday = getMondayOfCurrentWeek();
-          const match = data.find((w) => w.week === currentWeekMonday);
+          const now = new Date();
+          const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+          const match =
+            data.find((w) => {
+              const { start, end } = getWeekRange(w.week);
+              return todayStr >= start && todayStr <= end;
+            }) || data.find((w) => w.week === currentWeekMonday);
           let defaultWeekStr = "";
 
           if (match) {
@@ -157,11 +164,13 @@ export default function CompanyDashboard({
             }
           }
 
+          const { start: defaultStart, end: defaultEnd } =
+            getWeekRange(defaultWeekStr);
           setSelectedWeek(defaultWeekStr);
-          setStartDate(defaultWeekStr);
-          setEndDate(addDaysToStr(defaultWeekStr, 6));
-          setTempStartDate(defaultWeekStr);
-          setTempEndDate(addDaysToStr(defaultWeekStr, 6));
+          setStartDate(defaultStart);
+          setEndDate(defaultEnd);
+          setTempStartDate(defaultStart);
+          setTempEndDate(defaultEnd);
           setFilterMode("week");
           setDropdownOpen(false);
           setExpandedDay(null);
@@ -208,8 +217,7 @@ export default function CompanyDashboard({
   // Handle Week Selection Dropdown Change
   const handleWeekSelect = (weekStr) => {
     setSelectedWeek(weekStr);
-    const s = weekStr;
-    const e = addDaysToStr(weekStr, 6);
+    const { start: s, end: e } = getWeekRange(weekStr);
     setStartDate(s);
     setEndDate(e);
     setTempStartDate(s);
@@ -257,12 +265,13 @@ export default function CompanyDashboard({
 
   // Clear Filter from Popover Modal
   const handleClearFilter = () => {
-    const s = selectedWeek || minAvailableDate;
-    const e = addDaysToStr(s, 6) || maxAvailableDate;
-    setStartDate(s);
-    setEndDate(e);
-    setTempStartDate(s);
-    setTempEndDate(e);
+    const { start: s, end: e } = selectedWeek
+      ? getWeekRange(selectedWeek)
+      : { start: minAvailableDate, end: maxAvailableDate };
+    setStartDate(s || minAvailableDate);
+    setEndDate(e || maxAvailableDate);
+    setTempStartDate(s || minAvailableDate);
+    setTempEndDate(e || maxAvailableDate);
     setFilterMode("week");
     setFilterPopoverOpen(false);
     setExpandedDay(null);
@@ -304,17 +313,9 @@ export default function CompanyDashboard({
     if (!hasData) {
       const matchingWeeks = weeklyData.filter((w) => {
         if (!w.week) return false;
-        const weekParts = w.week.split("-").map(Number);
-        if (weekParts.length !== 3) return false;
-        const weekStart = new Date(
-          weekParts[0],
-          weekParts[1] - 1,
-          weekParts[2],
-        );
-        const weekEnd = new Date(weekStart);
-        weekEnd.setDate(weekStart.getDate() + 6);
+        const { start: wStartStr, end: wEndStr } = getWeekRange(w.week);
         return filteredDays.some(
-          (d) => d.dateObj >= weekStart && d.dateObj <= weekEnd,
+          (d) => d.dateStr >= wStartStr && d.dateStr <= wEndStr,
         );
       });
 
@@ -413,14 +414,10 @@ export default function CompanyDashboard({
 
     weeklyData.forEach((w) => {
       if (!w.week || typeof w.totalCuts !== "number") return;
-      const weekParts = w.week.split("-").map(Number);
-      if (weekParts.length !== 3) return;
-      const weekStart = new Date(weekParts[0], weekParts[1] - 1, weekParts[2]);
-      const weekEnd = new Date(weekStart);
-      weekEnd.setDate(weekStart.getDate() + 6);
+      const { start: wStartStr, end: wEndStr } = getWeekRange(w.week);
 
       const matchesFilter = filteredDays.some(
-        (d) => d.dateObj >= weekStart && d.dateObj <= weekEnd,
+        (d) => d.dateStr >= wStartStr && d.dateStr <= wEndStr,
       );
       if (matchesFilter) {
         hasWeeklyTotalCuts = true;
@@ -534,13 +531,9 @@ export default function CompanyDashboard({
     // Find weeks matching current filteredDays
     const matchingWeeks = weeklyData.filter((w) => {
       if (!w.week) return false;
-      const weekParts = w.week.split("-").map(Number);
-      if (weekParts.length !== 3) return false;
-      const weekStart = new Date(weekParts[0], weekParts[1] - 1, weekParts[2]);
-      const weekEnd = new Date(weekStart);
-      weekEnd.setDate(weekStart.getDate() + 6);
+      const { start: wStartStr, end: wEndStr } = getWeekRange(w.week);
       return filteredDays.some(
-        (d) => d.dateObj >= weekStart && d.dateObj <= weekEnd,
+        (d) => d.dateStr >= wStartStr && d.dateStr <= wEndStr,
       );
     });
 
@@ -1008,7 +1001,7 @@ export default function CompanyDashboard({
                 disabled={loading || weeklyData.length === 0}
                 className="inline-flex items-center gap-x-2 rounded-lg bg-white px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-gray-800 shadow-xs ring-1 ring-inset ring-gray-200 hover:bg-gray-50 transition-all cursor-pointer disabled:opacity-60"
               >
-                <span>Week of {formatWeekDate(selectedWeek)}</span>
+                <span>{formatWeekLabel(selectedWeek)}</span>
                 <svg
                   className={`h-4 w-4 text-gray-500 transition-transform duration-200 ${dropdownOpen ? "rotate-180" : ""}`}
                   viewBox="0 0 20 20"
@@ -1043,7 +1036,7 @@ export default function CompanyDashboard({
                               : "text-gray-700 hover:bg-gray-50"
                           }`}
                         >
-                          <span>Week of {formatWeekDate(w.week)}</span>
+                          <span>{formatWeekLabel(w.week)}</span>
                           {isSelected && (
                             <Check className="h-4 w-4 text-indigo-600" />
                           )}
