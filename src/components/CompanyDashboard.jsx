@@ -950,19 +950,17 @@ export default function CompanyDashboard({
     let maxTotal = 0;
     let maxCategory = "None";
 
-    faultCategories.forEach((category) => {
-      const catTotal = operatorRows.reduce(
-        (sum, op) => sum + (op.breakdown?.[category] || 0),
-        0,
-      );
+    whereTheHoursWent.forEach((item) => {
+      if (isUnattributedIssue(item.name)) return;
+      const catTotal = item.occurrences || 0;
       if (catTotal > maxTotal) {
         maxTotal = catTotal;
-        maxCategory = category;
+        maxCategory = item.name;
       }
     });
 
     return { name: maxCategory, total: maxTotal };
-  }, [faultCategories, operatorRows]);
+  }, [whereTheHoursWent]);
 
   const maxDayHours = useMemo(() => {
     return Math.max(0, ...filteredDays.map((d) => d.productionHoursLost));
