@@ -699,15 +699,14 @@ export const getWeekMajorityMonth = (startMondayStr) => {
   );
 };
 
-// Checks if a week has any of its days in the target YYYY-MM month
-export const doesWeekOverlapMonth = (weekStr, targetMonthStr) => {
-  if (!weekStr || !targetMonthStr) return false;
-  const { start, days } = getWeekRange(weekStr);
-  const parts = start.split("-").map(Number);
+// Checks if a week (starting on startMondayStr) has any of its 7 days in the target YYYY-MM month
+export const doesWeekOverlapMonth = (startMondayStr, targetMonthStr) => {
+  if (!startMondayStr || !targetMonthStr) return false;
+  const parts = startMondayStr.split("-").map(Number);
   if (parts.length !== 3 || parts.some(isNaN)) return false;
   const [year, month, day] = parts;
   const baseDate = new Date(year, month - 1, day);
-  for (let i = 0; i < days; i++) {
+  for (let i = 0; i < 7; i++) {
     const d = new Date(baseDate);
     d.setDate(baseDate.getDate() + i);
     const yyyy = d.getFullYear();
@@ -718,40 +717,6 @@ export const doesWeekOverlapMonth = (weekStr, targetMonthStr) => {
     }
   }
   return false;
-};
-
-// Returns { start, end, days } for a week key:
-// - Before 2026-12-21: Mon to Sun (7 days)
-// - 2026-12-21: Mon to Sat only (6 days: Dec 21 - Dec 26)
-// - After 2026-12-21: Sun to Sat (7 days)
-export const getWeekRange = (weekStr) => {
-  if (!weekStr) return { start: "", end: "", days: 7 };
-  if (weekStr === "2026-12-21") {
-    return { start: "2026-12-21", end: "2026-12-26", days: 6 };
-  }
-  const parts = weekStr.split("-").map(Number);
-  if (parts.length !== 3 || parts.some(isNaN)) {
-    return { start: weekStr, end: addDaysToStr(weekStr, 6), days: 7 };
-  }
-  if (weekStr > "2026-12-21") {
-    const d = new Date(parts[0], parts[1] - 1, parts[2]);
-    if (d.getDay() === 0) {
-      return { start: weekStr, end: addDaysToStr(weekStr, 6), days: 7 };
-    }
-    const start = addDaysToStr(weekStr, -d.getDay());
-    return { start, end: addDaysToStr(start, 6), days: 7 };
-  }
-  return { start: weekStr, end: addDaysToStr(weekStr, 6), days: 7 };
-};
-
-// Formats a week key for display in the dropdown
-export const formatWeekLabel = (weekStr) => {
-  if (!weekStr) return "";
-  if (weekStr >= "2026-12-21") {
-    const { start, end } = getWeekRange(weekStr);
-    return formatDateRangeLabel(start, end);
-  }
-  return `Week of ${formatWeekDate(weekStr)}`;
 };
 
 // Helper to add days to a YYYY-MM-DD date string and return YYYY-MM-DD
@@ -786,7 +751,7 @@ export const normalizeAllDailyData = (weeklyData) => {
   if (!Array.isArray(weeklyData)) return [];
 
   const allDays = [];
-  const weekdaysByGetDay = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const months = [
     "Jan",
     "Feb",
@@ -804,8 +769,7 @@ export const normalizeAllDailyData = (weeklyData) => {
 
   weeklyData.forEach((w) => {
     if (!w.week) return;
-    const { start: weekStartStr, days: weekDaysCount } = getWeekRange(w.week);
-    const parts = weekStartStr.split("-").map(Number);
+    const parts = w.week.split("-").map(Number);
     if (parts.length !== 3 || parts.some(isNaN)) return;
     const [year, month, day] = parts;
     const baseDate = new Date(year, month - 1, day, 12, 0, 0);
@@ -814,7 +778,7 @@ export const normalizeAllDailyData = (weeklyData) => {
     const sourceOperatorShifts = w.dailyOperatorShifts || [];
     const sourceDailyBundles = w.dailyBundles || [];
 
-    for (let i = 0; i < weekDaysCount; i++) {
+    for (let i = 0; i < 7; i++) {
       const d = new Date(baseDate);
       d.setDate(baseDate.getDate() + i);
 
@@ -893,7 +857,7 @@ export const normalizeAllDailyData = (weeklyData) => {
       allDays.push({
         dateStr,
         dateObj: d,
-        weekday: weekdaysByGetDay[d.getDay()],
+        weekday: weekdays[i],
         dateLabel,
         dateLabelAlt,
         bundlePlanned,
