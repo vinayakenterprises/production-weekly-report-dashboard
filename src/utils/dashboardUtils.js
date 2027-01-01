@@ -602,15 +602,13 @@ export const getDaySecondaryInfo = (day) => {
   };
 };
 
-// Helper to get the Monday of the current week in YYYY-MM-DD format
-export const getMondayOfCurrentWeek = () => {
-  const d = new Date();
-  const day = d.getDay();
-  const diff = d.getDate() - (day === 0 ? 6 : day - 1);
-  const monday = new Date(d.setDate(diff));
-  const yyyy = monday.getFullYear();
-  const mm = String(monday.getMonth() + 1).padStart(2, "0");
-  const dd = String(monday.getDate()).padStart(2, "0");
+// Helper to get the Sunday that starts the current week in YYYY-MM-DD format
+export const getStartOfCurrentWeek = () => {
+  const sunday = new Date();
+  sunday.setDate(sunday.getDate() - sunday.getDay());
+  const yyyy = sunday.getFullYear();
+  const mm = String(sunday.getMonth() + 1).padStart(2, "0");
+  const dd = String(sunday.getDate()).padStart(2, "0");
   return `${yyyy}-${mm}-${dd}`;
 };
 
@@ -677,12 +675,12 @@ export const getAvailableMonths = (weeklyData) => {
     );
 };
 
-// Finds the month (YYYY-MM) that has the majority of days in a week starting on startMondayStr
-export const getWeekMajorityMonth = (startMondayStr) => {
-  if (!startMondayStr) return "";
-  const parts = startMondayStr.split("-").map(Number);
+// Finds the month (YYYY-MM) that has the majority of days in a week starting on weekStartStr
+export const getWeekMajorityMonth = (weekStartStr) => {
+  if (!weekStartStr) return "";
+  const parts = weekStartStr.split("-").map(Number);
   if (parts.length !== 3 || parts.some(isNaN))
-    return startMondayStr.substring(0, 7);
+    return weekStartStr.substring(0, 7);
   const [year, month, day] = parts;
   const baseDate = new Date(year, month - 1, day);
   const monthCounts = {};
@@ -699,10 +697,10 @@ export const getWeekMajorityMonth = (startMondayStr) => {
   );
 };
 
-// Checks if a week (starting on startMondayStr) has any of its 7 days in the target YYYY-MM month
-export const doesWeekOverlapMonth = (startMondayStr, targetMonthStr) => {
-  if (!startMondayStr || !targetMonthStr) return false;
-  const parts = startMondayStr.split("-").map(Number);
+// Checks if a week (starting on weekStartStr) has any of its 7 days in the target YYYY-MM month
+export const doesWeekOverlapMonth = (weekStartStr, targetMonthStr) => {
+  if (!weekStartStr || !targetMonthStr) return false;
+  const parts = weekStartStr.split("-").map(Number);
   if (parts.length !== 3 || parts.some(isNaN)) return false;
   const [year, month, day] = parts;
   const baseDate = new Date(year, month - 1, day);
@@ -751,7 +749,7 @@ export const normalizeAllDailyData = (weeklyData) => {
   if (!Array.isArray(weeklyData)) return [];
 
   const allDays = [];
-  const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const months = [
     "Jan",
     "Feb",
@@ -857,7 +855,7 @@ export const normalizeAllDailyData = (weeklyData) => {
       allDays.push({
         dateStr,
         dateObj: d,
-        weekday: weekdays[i],
+        weekday: weekdays[d.getDay()],
         dateLabel,
         dateLabelAlt,
         bundlePlanned,

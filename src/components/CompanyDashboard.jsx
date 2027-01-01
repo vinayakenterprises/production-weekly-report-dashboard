@@ -34,7 +34,7 @@ import {
   getDaySecondaryInfo,
   isOtherIssue,
   getIssueDisplayHoursLost,
-  getMondayOfCurrentWeek,
+  getStartOfCurrentWeek,
   getCurrentMonthKey,
   formatMonthLabel,
   getAvailableMonths,
@@ -44,6 +44,7 @@ import {
   getDaysDifference,
   normalizeAllDailyData,
 } from "../utils/dashboardUtils";
+import { regroupWeeksFromSunday } from "../utils/weekRegroup";
 
 export default function CompanyDashboard({
   companyId = "vinayak",
@@ -136,20 +137,20 @@ export default function CompanyDashboard({
       const result = await response.json();
 
       if (result.status === "success") {
-        const data = result.data || [];
+        const data = regroupWeeksFromSunday(result.data);
         setWeeklyData(data);
         setLoading(false);
         setIsRefreshing(false);
 
         if (data.length > 0) {
-          const currentWeekMonday = getMondayOfCurrentWeek();
-          const match = data.find((w) => w.week === currentWeekMonday);
+          const currentWeekStart = getStartOfCurrentWeek();
+          const match = data.find((w) => w.week === currentWeekStart);
           let defaultWeekStr = "";
 
           if (match) {
             defaultWeekStr = match.week;
           } else {
-            const pastWeeks = data.filter((w) => w.week <= currentWeekMonday);
+            const pastWeeks = data.filter((w) => w.week <= currentWeekStart);
             if (pastWeeks.length > 0) {
               defaultWeekStr = pastWeeks[pastWeeks.length - 1].week;
             } else {
